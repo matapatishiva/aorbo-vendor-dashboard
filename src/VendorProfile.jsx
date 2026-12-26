@@ -1,7 +1,10 @@
 
 import { useRole } from './useRole'
-import { useState, lazy, Suspense } from 'react'
-import { updateVendorStatus } from './fakeApi'
+import { useEffect, useState, useMemo, lazy, Suspense } from 'react'
+import {
+  updateVendorStatus,
+  isSuspensionExpired,
+} from './fakeApi'
 
 const OverviewTab = lazy(() => import('./OverviewTab'))
 const BusinessTab = lazy(() => import('./BusinessTab'))
@@ -10,11 +13,49 @@ const BookingsTab = lazy(() => import('./BookingsTab'))
 const MoneyTab = lazy(() => import('./MoneyTab'))
 const HistoryTab = lazy(() => import('./HistoryTab'))
 
+const allTabs = [
+  'Overview',
+  'Business',
+  'Treks',
+  'Bookings',
+  'Money',
+  'History',
+]
+
+const roleTabs = {
+  Admin: allTabs,
+  Support: ['Overview', 'Business', 'Treks', 'Bookings', 'History'],
+  Finance: ['Overview', 'Money'],
+}
+
+function getTabFromURL() {
+  const params = new URLSearchParams(window.location.search)
+  const tab = params.get('tab')
+
+  return (
+    allTabs.find(
+      (item) => item.toLowerCase() === tab?.toLowerCase()
+    ) || 'Overview'
+  )
+}
+
+function getToday() {
+  const date = new Date()
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+
+  return `${year}-${month}-${day}`
+}
+
 function VendorProfile({ vendor }) {
   const { role } = useRole()
 
-  const [activeTab, setActiveTab] = useState('Overview')
+  const [activeTab, setActiveTab] = useState(getTabFromURL)
   const [status, setStatus] = useState(vendor?.status || 'Active')
+  const [suspensionDate, setSuspensionDate] = useState(
+    vendor?.suspensionEndDate || ''
+  )
   const [action, setAction] = useState('')
   const [reason, setReason] = useState('')
   const [endDate, setEndDate] = useState('')
@@ -22,27 +63,73 @@ function VendorProfile({ vendor }) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  const allTabs = [
-    'Overview',
-    'Business',
-    'Treks',
-    'Bookings',
-    'Money',
-    'History',
-  ]
+  const allowedTabs = useMemo(
+    () => roleTabs[role] || ['Overview'],
+    [role]
+  )
 
-  const roleTabs = {
-    Admin: allTabs,
-    Support: ['Overview', 'Business', 'Treks', 'Bookings', 'History'],
-    Finance: ['Overview', 'Money'],
-  }
-
-  const allowedTabs = roleTabs[role] || ['Overview']
   const isAdmin = role === 'Admin'
+
+  // Keep the selected tab in the URL.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+
+    params.set('id', String(vendor.id))
+    params.set('tab', activeTab.toLowerCase())
+
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}?${params.toString()}`
+    )
+  }, [activeTab, vendor.id])
+
+  // Support browser Back and Forward navigation.
+  useEffect(() => {
+    const handlePopState = () => {
+      const requestedTab = getTabFromURL()
+
+      setActiveTab(
+        allowedTabs.includes(requestedTab)
+          ? requestedTab
+          : 'Overview'
+      )
+    }
+
+    window.addEventListener('popstate', handlePopState)
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [allowedTabs])
+
+  // Close the status dialog using Escape.
+  useEffect(() => {
+    if (!action) return
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape' && !loading) {
+        setAction('')
+        setError('')
+      }
+    }
+
+    window.addEventListener('keydown', handleEscape)
+
+    return () => {
+      window.removeEventListener('keydown', handleEscape)
+    }
+  }, [action, loading])
 
   const currentTab = allowedTabs.includes(activeTab)
     ? activeTab
     : 'Overview'
+
+  const suspensionExpired = isSuspensionExpired({
+    ...vendor,
+    status,
+    suspensionEndDate: suspensionDate,
+  })
 
   const renderTabContent = () => {
     switch (currentTab) {
@@ -64,7 +151,7 @@ function VendorProfile({ vendor }) {
   }
 
   const openAction = (type) => {
-    if (!isAdmin) return
+    if (!isAdmin || loading) return
 
     setAction(type)
     setReason('')
@@ -74,7 +161,7 @@ function VendorProfile({ vendor }) {
   }
 
   const handleStatusUpdate = async () => {
-    if (!isAdmin || loading) return
+    if (!isAdmin || loading || !action) return
 
     setError('')
     setSuccess('')
@@ -92,6 +179,11 @@ function VendorProfile({ vendor }) {
       return
     }
 
+    if (action === 'Suspended' && endDate < getToday()) {
+      setError('Suspension end date cannot be in the past.')
+      return
+    }
+
     setLoading(true)
 
     try {
@@ -99,17 +191,23 @@ function VendorProfile({ vendor }) {
         vendor.id,
         {
           status: action,
-          reason,
+          reason: reason.trim(),
           endDate,
         },
         role
       )
 
       setStatus(updatedVendor.status)
+      setSuspensionDate(
+        action === 'Suspended' ? endDate : ''
+      )
       setAction('')
+
       setSuccess(
         `Vendor successfully ${
-          action === 'Active' ? 'reactivated' : action.toLowerCase()
+          action === 'Active'
+            ? 'reactivated'
+            : action.toLowerCase()
         }.`
       )
     } catch (err) {
@@ -127,6 +225,7 @@ function VendorProfile({ vendor }) {
 
       <p className="text-gray-500 mb-4">
         Vendor ID: {vendor?.id || 'Not available'}
+        {vendor?.vin && ` · VIN: ${vendor.vin}`}
       </p>
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
@@ -136,12 +235,29 @@ function VendorProfile({ vendor }) {
           {status}
         </span>
 
+        {suspensionExpired && (
+          <span
+            role="status"
+            className="rounded-full bg-orange-100 px-3 py-1 text-sm font-semibold text-orange-700"
+          >
+            Suspension Ended
+          </span>
+        )}
+
+        {status === 'Suspended' && suspensionDate && (
+          <span className="text-sm text-gray-500">
+            Suspension end date: {suspensionDate}
+          </span>
+        )}
+
         {isAdmin && (
           <div className="flex flex-wrap gap-2">
             {status !== 'Suspended' && status !== 'Banned' && (
               <button
+                type="button"
                 onClick={() => openAction('Suspended')}
-                className="rounded-lg bg-yellow-100 px-3 py-2 text-yellow-800"
+                disabled={loading}
+                className="rounded-lg bg-yellow-100 px-3 py-2 text-yellow-800 disabled:opacity-50"
               >
                 Suspend
               </button>
@@ -149,8 +265,10 @@ function VendorProfile({ vendor }) {
 
             {status !== 'Banned' && (
               <button
+                type="button"
                 onClick={() => openAction('Banned')}
-                className="rounded-lg bg-red-100 px-3 py-2 text-red-700"
+                disabled={loading}
+                className="rounded-lg bg-red-100 px-3 py-2 text-red-700 disabled:opacity-50"
               >
                 Ban
               </button>
@@ -158,8 +276,10 @@ function VendorProfile({ vendor }) {
 
             {status !== 'Active' && (
               <button
+                type="button"
                 onClick={() => openAction('Active')}
-                className="rounded-lg bg-green-100 px-3 py-2 text-green-700"
+                disabled={loading}
+                className="rounded-lg bg-green-100 px-3 py-2 text-green-700 disabled:opacity-50"
               >
                 Reactivate
               </button>
@@ -168,15 +288,32 @@ function VendorProfile({ vendor }) {
         )}
       </div>
 
+      {suspensionExpired && (
+        <p className="mb-4 rounded-lg bg-orange-50 p-3 text-orange-800">
+          This vendor's suspension period has ended. An Admin can reactivate the vendor.
+        </p>
+      )}
+
       {success && (
-        <p className="mb-4 rounded-lg bg-green-50 p-3 text-green-700">
+        <p
+          role="status"
+          className="mb-4 rounded-lg bg-green-50 p-3 text-green-700"
+        >
           {success}
         </p>
       )}
 
       {isAdmin && action && (
-        <div className="mb-6 rounded-xl border bg-slate-50 p-5">
-          <h2 className="mb-4 text-lg font-semibold">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="status-dialog-title"
+          className="mb-6 rounded-xl border bg-slate-50 p-5"
+        >
+          <h2
+            id="status-dialog-title"
+            className="mb-4 text-lg font-semibold"
+          >
             {action === 'Active'
               ? 'Reactivate Vendor'
               : action === 'Suspended'
@@ -186,11 +323,15 @@ function VendorProfile({ vendor }) {
 
           {action !== 'Active' && (
             <>
-              <label className="mb-2 block text-sm font-medium">
+              <label
+                htmlFor="status-reason"
+                className="mb-2 block text-sm font-medium"
+              >
                 Reason
               </label>
 
               <textarea
+                id="status-reason"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder="Enter reason..."
@@ -203,15 +344,19 @@ function VendorProfile({ vendor }) {
 
           {action === 'Suspended' && (
             <>
-              <label className="mb-2 block text-sm font-medium">
+              <label
+                htmlFor="suspension-end-date"
+                className="mb-2 block text-sm font-medium"
+              >
                 Suspension End Date
               </label>
 
               <input
+                id="suspension-end-date"
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                min={new Date().toLocaleDateString('en-CA')}
+                min={getToday()}
                 className="mb-4 w-full rounded-lg border p-3"
                 disabled={loading}
               />
@@ -219,11 +364,14 @@ function VendorProfile({ vendor }) {
           )}
 
           {error && (
-            <p className="mb-3 text-sm text-red-600">{error}</p>
+            <p role="alert" className="mb-3 text-sm text-red-600">
+              {error}
+            </p>
           )}
 
           <div className="flex gap-3">
             <button
+              type="button"
               onClick={handleStatusUpdate}
               disabled={loading}
               className="rounded-lg bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
@@ -232,6 +380,7 @@ function VendorProfile({ vendor }) {
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 setAction('')
                 setError('')
@@ -245,10 +394,17 @@ function VendorProfile({ vendor }) {
         </div>
       )}
 
-      <div className="mb-6 flex flex-wrap gap-2 border-b">
+      <div
+        role="tablist"
+        aria-label="Vendor profile sections"
+        className="mb-6 flex flex-wrap gap-2 border-b"
+      >
         {allowedTabs.map((tab) => (
           <button
+            type="button"
+            role="tab"
             key={tab}
+            aria-selected={currentTab === tab}
             onClick={() => setActiveTab(tab)}
             className={`px-4 py-3 font-medium ${
               currentTab === tab
@@ -261,10 +417,12 @@ function VendorProfile({ vendor }) {
         ))}
       </div>
 
-      <div className="min-h-40">
+      <div role="tabpanel" className="min-h-40">
         <Suspense
           fallback={
-            <p className="p-5 text-blue-600">Loading tab...</p>
+            <p className="p-5 text-blue-600" role="status">
+              Loading tab...
+            </p>
           }
         >
           {renderTabContent()}

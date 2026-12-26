@@ -1,4 +1,4 @@
-
+/* eslint-disable react-hooks/set-state-in-effect */
 import { useEffect, useState } from 'react'
 import { fakeApi } from './fakeApi'
 import {
@@ -16,26 +16,25 @@ function BusinessTab({ vendor }) {
   useEffect(() => {
     let isCurrent = true
 
-    Promise.resolve().then(() => {
-      if (!isCurrent) return
+    setLoading(true)
+    setError('')
+    setBusiness(null)
 
-      setLoading(true)
-      setError('')
+    fakeApi(vendor)
+      .then((data) => {
+        if (!isCurrent) return
 
-      fakeApi(vendor)
-        .then((data) => {
-          if (isCurrent) {
-            setBusiness(data.business || {})
-            setLoading(false)
-          }
-        })
-        .catch((err) => {
-          if (isCurrent) {
-            setError(err.message)
-            setLoading(false)
-          }
-        })
-    })
+        setBusiness(data?.business || {})
+        setLoading(false)
+      })
+      .catch((err) => {
+        if (!isCurrent) return
+
+        setError(
+          err.message || 'Unable to load business details.'
+        )
+        setLoading(false)
+      })
 
     return () => {
       isCurrent = false
@@ -43,14 +42,22 @@ function BusinessTab({ vendor }) {
   }, [vendor, retryCount])
 
   if (loading) {
-    return <p className="p-5 text-blue-600">Loading business details...</p>
+    return (
+      <p className="p-5 text-blue-600" role="status">
+        Loading business details...
+      </p>
+    )
   }
 
   if (error) {
     return (
-      <div className="p-5">
-        <p className="text-red-600 mb-3">{error}</p>
+      <div className="p-5 bg-red-50 rounded-lg">
+        <p className="text-red-600 mb-3" role="alert">
+          {error}
+        </p>
+
         <button
+          type="button"
           onClick={() => setRetryCount((count) => count + 1)}
           className="bg-blue-600 text-white px-4 py-2 rounded-lg"
         >
@@ -61,7 +68,7 @@ function BusinessTab({ vendor }) {
   }
 
   const details = [
-    { label: 'Business Name', value: business.name || vendor.name },
+    { label: 'Business Name', value: business.name || vendor.name || 'Not provided' },
     { label: 'Business Type', value: business.type || 'Not provided' },
     { label: 'Owner Name', value: business.owner || 'Not provided' },
     { label: 'Email Address', value: vendor.email || 'Not provided' },
@@ -70,9 +77,9 @@ function BusinessTab({ vendor }) {
     { label: 'City', value: business.city || 'Not provided' },
     { label: 'State', value: business.state || 'Not provided' },
     { label: 'GST Number', value: business.gst || 'Not provided' },
-    { label: 'PAN Number', value: maskPAN(business.pan) },
-    { label: 'Aadhaar Number', value: maskAadhaar(business.aadhaar) },
-    { label: 'Bank Account', value: maskBankAccount(business.bankAccount) },
+    { label: 'PAN Number', value: maskPAN(business.pan) || 'Not provided' },
+    { label: 'Aadhaar Number', value: maskAadhaar(business.aadhaar) || 'Not provided' },
+    { label: 'Bank Account', value: maskBankAccount(business.bankAccount) || 'Not provided' },
   ]
 
   return (
@@ -84,8 +91,11 @@ function BusinessTab({ vendor }) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {details.map((item) => (
           <div key={item.label} className="border-b pb-3">
-            <p className="text-sm text-slate-500">{item.label}</p>
-            <p className="font-medium text-slate-800 mt-1">
+            <p className="text-sm text-slate-500">
+              {item.label}
+            </p>
+
+            <p className="font-medium text-slate-800 mt-1 break-words">
               {item.value}
             </p>
           </div>

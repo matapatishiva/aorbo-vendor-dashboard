@@ -1,20 +1,40 @@
 
+// Convert rupees into integer paise
 export function parseMoneyToPaise(value) {
   if (value === null || value === undefined || value === '') {
     return 0
   }
 
-  const cleaned = String(value).replace(/[₹,\s]/g, '')
+  const cleaned = String(value)
+    .replace(/[₹\s]/g, '')
 
-  if (!/^-?\d+(\.\d{1,2})?$/.test(cleaned)) {
+  // Accept values such as 1000, 1,000.50 and -500
+  const validFormat = /^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/
+
+  if (!validFormat.test(cleaned)) {
     return 0
   }
 
-  return Math.round(Number(cleaned) * 100)
+  const amount = Number(cleaned.replace(/,/g, ''))
+
+  if (!Number.isFinite(amount)) {
+    return 0
+  }
+
+  const paise = Math.round(amount * 100)
+
+  return Number.isSafeInteger(paise) ? paise : 0
 }
 
+// Format integer paise as Indian Rupees
 export function formatINR(paise) {
-  return (paise / 100).toLocaleString('en-IN', {
+  const amount = Number(paise)
+
+  if (!Number.isFinite(amount)) {
+    return '₹0.00'
+  }
+
+  return (amount / 100).toLocaleString('en-IN', {
     style: 'currency',
     currency: 'INR',
     minimumFractionDigits: 2,
@@ -22,7 +42,10 @@ export function formatINR(paise) {
   })
 }
 
+// Get Monday of the week using India timezone
 export function getIndiaWeekStart(dateValue) {
+  if (!dateValue) return null
+
   const date = new Date(dateValue)
 
   if (Number.isNaN(date.getTime())) {
@@ -41,14 +64,18 @@ export function getIndiaWeekStart(dateValue) {
   const day = Number(parts.find(p => p.type === 'day').value)
 
   const indiaDate = new Date(Date.UTC(year, month - 1, day))
+
   const weekday = indiaDate.getUTCDay()
   const daysFromMonday = (weekday + 6) % 7
 
-  indiaDate.setUTCDate(indiaDate.getUTCDate() - daysFromMonday)
+  indiaDate.setUTCDate(
+    indiaDate.getUTCDate() - daysFromMonday
+  )
 
   return indiaDate.toISOString().slice(0, 10)
 }
 
+// Group transactions into Monday–Sunday weeks
 export function groupByIndiaWeek(transactions) {
   const groups = {}
 
@@ -57,7 +84,7 @@ export function groupByIndiaWeek(transactions) {
   }
 
   transactions.forEach((transaction) => {
-    const weekStart = getIndiaWeekStart(transaction.date)
+    const weekStart = getIndiaWeekStart(transaction?.date)
 
     if (!weekStart) return
 
@@ -71,7 +98,12 @@ export function groupByIndiaWeek(transactions) {
   return groups
 }
 
-export function calculatePayout(grossAmount, commissionRate, tdsRate) {
+// Calculate commission, TDS and net payout
+export function calculatePayout(
+  grossAmount,
+  commissionRate,
+  tdsRate
+) {
   const gross = parseMoneyToPaise(grossAmount)
 
   const commissionPercent = Number(commissionRate)
@@ -87,8 +119,14 @@ export function calculatePayout(grossAmount, commissionRate, tdsRate) {
     throw new Error('Invalid commission or TDS rate')
   }
 
-  const commission = Math.round(gross * commissionPercent / 100)
-  const tds = Math.round(gross * tdsPercent / 100)
+  const commission = Math.round(
+    gross * commissionPercent / 100
+  )
+
+  const tds = Math.round(
+    gross * tdsPercent / 100
+  )
+
   const netPayable = gross - commission - tds
 
   return {
@@ -96,5 +134,11 @@ export function calculatePayout(grossAmount, commissionRate, tdsRate) {
     commission: formatINR(commission),
     tds: formatINR(tds),
     netPayable: formatINR(netPayable),
+
+    // Keep exact values available for further calculations
+    grossPaise: gross,
+    commissionPaise: commission,
+    tdsPaise: tds,
+    netPayablePaise: netPayable,
   }
 }

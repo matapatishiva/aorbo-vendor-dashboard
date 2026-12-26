@@ -31,6 +31,7 @@ const vendors = [
     email: 'vendor902@example.com',
     status: 'Active',
     joinedDate: '2026-05-15',
+    payoutProblem: true,
 
     business: {
       name: 'Karnataka Adventure Travels',
@@ -51,12 +52,17 @@ const vendors = [
       totalEarnings: 15000,
       pendingPayout: 2000,
       paidAmount: 10000,
+
       transactions: [
         {
           id: 'TX902-1',
           date: '2026-12-15',
           description: 'Trek booking payment',
           amount: 10000,
+          grossAmount: 10000,
+          commissionAmount: 1000,
+          tdsAmount: 100,
+          netAmount: 8900,
           status: 'Paid',
         },
         {
@@ -72,7 +78,9 @@ const vendors = [
           date: '2026-12-20',
           description: 'Recovery adjustment',
           amount: -500,
+          netAmount: -500,
           status: 'Completed',
+          reason: 'Recovery adjustment',
         },
       ],
     },
@@ -82,6 +90,8 @@ const vendors = [
         action: 'Payout Failed',
         description: 'Payout failed because bank verification was unsuccessful.',
         date: '2026-12-18',
+        before: { payoutStatus: 'Pending' },
+        after: { payoutStatus: 'Failed' },
       },
     ],
   },
@@ -164,12 +174,17 @@ const additionalVendors = vendorNames.map((name, index) => {
       totalEarnings: 5000 + index * 500,
       pendingPayout: 1000,
       paidAmount: 4000 + index * 500,
+
       transactions: [
         {
           id: `TX${index + 1}`,
           date: '2026-12-20',
           description: 'Trek booking payment',
           amount,
+          grossAmount: amount,
+          commissionAmount: Math.round(amount * 0.1),
+          tdsAmount: Math.round(amount * 0.01),
+          netAmount: amount - Math.round(amount * 0.11),
           status: 'Paid',
         },
       ],
@@ -193,12 +208,5 @@ const allVendors = [...vendors, ...additionalVendors].map((vendor) => ({
   bookingCount: vendor.bookingCount ?? vendor.bookings?.length ?? 0,
   totalSales: vendor.totalSales ?? vendor.money?.totalEarnings ?? 0,
 }))
-
-console.log(
-  'Total vendors:',
-  allVendors.length,
-  'Vendor 902:',
-  allVendors.find((vendor) => vendor.id === 902)
-)
 
 export default allVendors
