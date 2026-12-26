@@ -185,6 +185,20 @@ const additionalVendors = vendorNames.map((name, index) => {
   }
 })
 
-const allVendors = [...vendors, ...additionalVendors]
+const allVendors = [...vendors, ...additionalVendors].map((vendor) => ({
+  ...vendor,
+  vin: vendor.vin || `VIN-${String(vendor.id).padStart(6, '0')}`,
+  city: vendor.city || vendor.business?.city || 'Bengaluru',
+  trekCount: vendor.trekCount ?? vendor.treks?.length ?? 0,
+  bookingCount: vendor.bookingCount ?? vendor.bookings?.length ?? 0,
+  totalSales: vendor.totalSales ?? vendor.money?.totalEarnings ?? 0,
+}))
+
+console.log(
+  'Total vendors:',
+  allVendors.length,
+  'Vendor 902:',
+  allVendors.find((vendor) => vendor.id === 902)
+)
 
 export default allVendors

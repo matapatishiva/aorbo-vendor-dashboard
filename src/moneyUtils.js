@@ -52,6 +52,10 @@ export function getIndiaWeekStart(dateValue) {
 export function groupByIndiaWeek(transactions) {
   const groups = {}
 
+  if (!Array.isArray(transactions)) {
+    return groups
+  }
+
   transactions.forEach((transaction) => {
     const weekStart = getIndiaWeekStart(transaction.date)
 
@@ -66,11 +70,25 @@ export function groupByIndiaWeek(transactions) {
 
   return groups
 }
+
 export function calculatePayout(grossAmount, commissionRate, tdsRate) {
   const gross = parseMoneyToPaise(grossAmount)
 
-  const commission = Math.round(gross * commissionRate / 100)
-  const tds = Math.round(gross * tdsRate / 100)
+  const commissionPercent = Number(commissionRate)
+  const tdsPercent = Number(tdsRate)
+
+  if (
+    !Number.isFinite(commissionPercent) ||
+    !Number.isFinite(tdsPercent) ||
+    commissionPercent < 0 ||
+    tdsPercent < 0 ||
+    commissionPercent + tdsPercent > 100
+  ) {
+    throw new Error('Invalid commission or TDS rate')
+  }
+
+  const commission = Math.round(gross * commissionPercent / 100)
+  const tds = Math.round(gross * tdsPercent / 100)
   const netPayable = gross - commission - tds
 
   return {

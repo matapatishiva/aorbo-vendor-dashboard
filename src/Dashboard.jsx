@@ -19,20 +19,22 @@ import vendors from './vendors'
 function Dashboard() {
   const params = new URLSearchParams(window.location.search)
 
-  const initialSearch = params.get('search') || ''
-  const initialStatus = params.get('status') || 'All'
-  const initialSort = params.get('sort') || 'name'
-  const initialPage = Math.max(1, Number(params.get('page')) || 1)
-  const initialTest = params.get('test') === '1'
+  const initialId = params.get('id')
+  const initialVendor = vendors.find(
+    (vendor) => String(vendor.id) === String(initialId)
+  )
 
-  const [search, setSearch] = useState(initialSearch)
-  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch)
-  const [statusFilter, setStatusFilter] = useState(initialStatus)
-  const [sortBy, setSortBy] = useState(initialSort)
-  const [currentPage, setCurrentPage] = useState(initialPage)
-  const [showTestAccounts, setShowTestAccounts] = useState(initialTest)
-
-  const [selectedVendor, setSelectedVendor] = useState(null)
+  const [search, setSearch] = useState(params.get('search') || '')
+  const [debouncedSearch, setDebouncedSearch] = useState(params.get('search') || '')
+  const [statusFilter, setStatusFilter] = useState(params.get('status') || 'All')
+  const [sortBy, setSortBy] = useState(params.get('sort') || 'name')
+  const [currentPage, setCurrentPage] = useState(
+    Math.max(1, Number(params.get('page')) || 1)
+  )
+  const [showTestAccounts, setShowTestAccounts] = useState(
+    params.get('test') === '1'
+  )
+  const [selectedVendor, setSelectedVendor] = useState(initialVendor || null)
 
   const vendorsPerPage = 20
 
@@ -40,64 +42,110 @@ function Dashboard() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search)
-    }, 300)
+    }, 400)
 
     return () => clearTimeout(timer)
   }, [search])
 
-  // Reset page when filters change
-  useEffect(() => {
-    Promise.resolve().then(() => {
-      setCurrentPage(1)
-    })
-  }, [debouncedSearch, statusFilter, sortBy, showTestAccounts])
-
-  // Save filters and pagination in URL
+  // Keep filters and selected vendor in URL
   useEffect(() => {
     const params = new URLSearchParams()
 
-    if (debouncedSearch) {
-      params.set('search', debouncedSearch)
-    }
-
-    if (statusFilter !== 'All') {
-      params.set('status', statusFilter)
-    }
-
-    if (sortBy !== 'name') {
-      params.set('sort', sortBy)
-    }
-
-    if (currentPage > 1) {
-      params.set('page', currentPage)
-    }
-
-    if (showTestAccounts) {
-      params.set('test', '1')
-    }
+    if (debouncedSearch) params.set('search', debouncedSearch)
+    if (statusFilter !== 'All') params.set('status', statusFilter)
+    if (sortBy !== 'name') params.set('sort', sortBy)
+    if (currentPage > 1) params.set('page', currentPage)
+    if (showTestAccounts) params.set('test', '1')
+    if (selectedVendor) params.set('id', selectedVendor.id)
 
     const queryString = params.toString()
 
-    const newUrl = queryString
-      ? `${window.location.pathname}?${queryString}`
-      : window.location.pathname
+    window.history.replaceState(
+      {},
+      '',
+      queryString
+        ? `${window.location.pathname}?${queryString}`
+        : window.location.pathname
+    )
+  }, [
+    debouncedSearch,
+    statusFilter,
+    sortBy,
+    currentPage,
+    showTestAccounts,
+    selectedVendor,
+  ])
 
-    window.history.replaceState({}, '', newUrl)
-  }, [debouncedSearch, statusFilter, sortBy, currentPage, showTestAccounts])
+  // Support browser back and forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      const params = new URLSearchParams(window.location.search)
+      const id = params.get('id')
 
-  // Search, status and test account filtering
+      const vendor = vendors.find(
+        (item) => String(item.id) === String(id)
+      )
+
+      setSelectedVendor(vendor || null)
+    }
+
+    window.addEventListener('popstate', handlePopState)
+
+    return () => {
+      window.removeEventListener('popstate', handlePopState)
+    }
+  }, [])
+
+  // Open vendor profile
+  const openVendor = (vendor) => {
+    setSelectedVendor(vendor)
+
+    const params = new URLSearchParams(window.location.search)
+    params.set('id', vendor.id)
+
+    window.history.pushState(
+      {},
+      '',
+      `${window.location.pathname}?${params.toString()}`
+    )
+  }
+
+  // Back to dashboard
+  const backToDashboard = () => {
+    setSelectedVendor(null)
+
+    const params = new URLSearchParams(window.location.search)
+    params.delete('id')
+
+    const queryString = params.toString()
+
+    window.history.replaceState(
+      {},
+      '',
+      queryString
+        ? `${window.location.pathname}?${queryString}`
+        : window.location.pathname
+    )
+  }
+
+  // Search and filter vendors
   const filteredVendors = vendors.filter((vendor) => {
-    const query = debouncedSearch.toLowerCase()
+    const query = debouncedSearch.trim().toLowerCase()
 
     const matchesSearch =
-      vendor.name?.toLowerCase().includes(query) ||
-      vendor.phone?.toLowerCase().includes(query) ||
-      vendor.email?.toLowerCase().includes(query) ||
-      vendor.vin?.toLowerCase().includes(query)
+      !query ||
+      [
+        vendor.name,
+        vendor.phone,
+        vendor.email,
+        vendor.vin,
+        vendor.id,
+      ].some((value) =>
+        String(value ?? '').toLowerCase().includes(query)
+      )
 
     const matchesStatus =
-      statusFilter === 'All' ||
-      vendor.status === statusFilter
+      statusFilter === 'All' || vendor.status === statusFilter
 
     const matchesTest =
       showTestAccounts || !vendor.isTest
@@ -107,56 +155,66 @@ function Dashboard() {
 
   // Sorting
   const sortedVendors = [...filteredVendors].sort((a, b) => {
-    if (sortBy === 'name') {
-      return (a.name || '').localeCompare(b.name || '')
-    }
+    switch (sortBy) {
+      case 'newest':
+        return new Date(b.joinedDate || 0) - new Date(a.joinedDate || 0)
 
-    if (sortBy === 'date') {
-      return new Date(b.joinedDate) - new Date(a.joinedDate)
-    }
+      case 'oldest':
+        return new Date(a.joinedDate || 0) - new Date(b.joinedDate || 0)
 
-    return 0
+      case 'most_bookings':
+        return Number(b.bookingCount ?? b.bookings?.length ?? 0) -
+          Number(a.bookingCount ?? a.bookings?.length ?? 0)
+
+      case 'most_sales':
+        return Number(b.totalSales ?? b.money?.totalEarnings ?? 0) -
+          Number(a.totalSales ?? a.money?.totalEarnings ?? 0)
+
+      case 'name':
+      default:
+        return String(a.name || '').localeCompare(String(b.name || ''))
+    }
   })
 
   // Pagination
-  const totalPages = Math.ceil(
-    sortedVendors.length / vendorsPerPage
-  )
-
-  const startIndex = (currentPage - 1) * vendorsPerPage
+  const totalPages = Math.ceil(sortedVendors.length / vendorsPerPage)
+  const safePage = Math.min(currentPage, Math.max(totalPages, 1))
+  const startIndex = (safePage - 1) * vendorsPerPage
 
   const currentVendors = sortedVendors.slice(
     startIndex,
     startIndex + vendorsPerPage
   )
 
-  // Export vendors to CSV
+  // CSV export
   const exportCSV = () => {
-    const exportVendors = sortedVendors.slice(0, 5000)
-
     const headers = [
       'ID',
       'Vendor Name',
+      'VIN',
+      'City',
       'Phone',
       'Email',
       'Status',
       'Joined Date',
     ]
 
-    const rows = exportVendors.map((vendor) => [
+    const rows = sortedVendors.slice(0, 5000).map((vendor) => [
       vendor.id,
       vendor.name,
+      vendor.vin,
+      vendor.city,
       vendor.phone,
-      vendor.email || '',
+      vendor.email,
       vendor.status,
       vendor.joinedDate,
     ])
 
     const csvContent = [headers, ...rows]
       .map((row) =>
-        row
-          .map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`)
-          .join(',')
+        row.map((value) =>
+          `"${String(value ?? '').replace(/"/g, '""')}"`
+        ).join(',')
       )
       .join('\n')
 
@@ -169,7 +227,6 @@ function Dashboard() {
 
     link.href = url
     link.download = 'vendors.csv'
-
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
@@ -189,9 +246,7 @@ function Dashboard() {
   ).length
 
   const suspendedBannedCount = vendors.filter(
-    (vendor) =>
-      vendor.status === 'Suspended' ||
-      vendor.status === 'Banned'
+    (vendor) => ['Suspended', 'Banned'].includes(vendor.status)
   ).length
 
   const payoutProblemsCount = vendors.filter(
@@ -242,36 +297,58 @@ function Dashboard() {
           {selectedVendor ? (
             <div>
               <button
-                onClick={() => setSelectedVendor(null)}
+                onClick={backToDashboard}
                 className="mb-4 bg-slate-200 px-4 py-2 rounded-lg hover:bg-slate-300"
               >
                 ← Back to Dashboard
               </button>
 
-              <VendorProfile vendor={selectedVendor} />
+              <VendorProfile
+                key={selectedVendor.id}
+                vendor={selectedVendor}
+              />
+            </div>
+          ) : initialId && !initialVendor ? (
+            <div className="rounded-xl border bg-white p-6">
+              <h2 className="text-xl font-semibold text-red-600">
+                Vendor not found
+              </h2>
+              <p className="mt-2 text-gray-600">
+                No vendor exists with ID {initialId}.
+              </p>
+              <button
+                onClick={backToDashboard}
+                className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-white"
+              >
+                Back to Dashboard
+              </button>
             </div>
           ) : (
             <>
-              {/* Dashboard Summary Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
                 {stats.map((stat) => (
                   <StatCard key={stat.title} {...stat} />
                 ))}
               </div>
 
-              {/* Search, Filters and Export */}
               <div className="bg-white p-4 rounded-xl border flex flex-col md:flex-row gap-4">
                 <input
                   type="text"
-                  placeholder="Search by name, VIN, phone or email..."
+                  placeholder="Search by name, VIN, phone, email or ID..."
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) => {
+                    setSearch(e.target.value)
+                    setCurrentPage(1)
+                  }}
                   className="flex-1 border rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
                 />
 
                 <select
                   value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value)
+                    setCurrentPage(1)
+                  }}
                   className="border rounded-lg px-4 py-3 bg-white"
                 >
                   <option value="All">All Statuses</option>
@@ -283,18 +360,27 @@ function Dashboard() {
 
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
+                  onChange={(e) => {
+                    setSortBy(e.target.value)
+                    setCurrentPage(1)
+                  }}
                   className="border rounded-lg px-4 py-3 bg-white"
                 >
-                  <option value="name">Sort by Name</option>
-                  <option value="date">Sort by Joining Date</option>
+                  <option value="name">Name A-Z</option>
+                  <option value="newest">Newest</option>
+                  <option value="oldest">Oldest</option>
+                  <option value="most_bookings">Most Bookings</option>
+                  <option value="most_sales">Most Sales</option>
                 </select>
 
                 <label className="flex items-center gap-2 text-sm whitespace-nowrap cursor-pointer">
                   <input
                     type="checkbox"
                     checked={showTestAccounts}
-                    onChange={(e) => setShowTestAccounts(e.target.checked)}
+                    onChange={(e) => {
+                      setShowTestAccounts(e.target.checked)
+                      setCurrentPage(1)
+                    }}
                     className="w-4 h-4"
                   />
                   Show Test Accounts
@@ -308,13 +394,11 @@ function Dashboard() {
                 </button>
               </div>
 
-              {/* Vendor Table */}
               <VendorTable
                 vendors={currentVendors}
-                onView={setSelectedVendor}
+                onView={openVendor}
               />
 
-              {/* Pagination */}
               <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-white p-4 rounded-lg border">
                 <p className="text-sm text-gray-600">
                   Showing {sortedVendors.length === 0 ? 0 : startIndex + 1} to{' '}
@@ -324,26 +408,22 @@ function Dashboard() {
 
                 <div className="flex gap-2 items-center">
                   <button
-                    onClick={() =>
-                      setCurrentPage((page) => Math.max(page - 1, 1))
-                    }
-                    disabled={currentPage === 1}
+                    onClick={() => setCurrentPage((page) => Math.max(page - 1, 1))}
+                    disabled={safePage === 1}
                     className="px-4 py-2 border rounded-lg disabled:opacity-40"
                   >
                     Previous
                   </button>
 
                   <span className="px-3 py-2 text-sm">
-                    Page {currentPage} of {Math.max(totalPages, 1)}
+                    Page {safePage} of {Math.max(totalPages, 1)}
                   </span>
 
                   <button
                     onClick={() =>
-                      setCurrentPage((page) =>
-                        Math.min(page + 1, totalPages)
-                      )
+                      setCurrentPage((page) => Math.min(page + 1, totalPages))
                     }
-                    disabled={currentPage >= totalPages || totalPages === 0}
+                    disabled={safePage >= totalPages || totalPages === 0}
                     className="px-4 py-2 border rounded-lg disabled:opacity-40"
                   >
                     Next
